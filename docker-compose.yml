@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: wallet
+      POSTGRES_PASSWORD: wallet
+      POSTGRES_DB: wallet
+    ports:
+      - "5432:5432"
+    volumes:
+      - wallet_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wallet -d wallet"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    image: wallet-ledger:local
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      LOG_LEVEL: info
+      DATABASE_URL: postgres://wallet:wallet@db:5432/wallet
+      LLM_PROVIDER: mock
+    command: sh -c "node dist/db/migrate.js && node dist/http/server.js"
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    build: .
+    image: wallet-ledger:local
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      DATABASE_URL: postgres://wallet:wallet@db:5432/wallet
+      LLM_PROVIDER: mock
+      RECONCILIATION_CRON: "0 2 * * *"
+      RISK_EXPLAIN_CRON: "30 2 * * *"
+    command: sh -c "node dist/db/migrate.js && node dist/jobs/worker.js"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  wallet_pgdata:
